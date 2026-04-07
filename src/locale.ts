@@ -1,4 +1,12 @@
-const BASE_URL = process.env.ROHLIK_BASE_URL || 'https://www.rohlik.cz';
+let baseUrl = 'https://www.rohlik.cz';
+
+export function setBaseUrl(url: string): void {
+  baseUrl = url;
+}
+
+export function getBaseUrl(): string {
+  return baseUrl;
+}
 
 const LOCALE_MAP: Record<string, string> = {
   'rohlik.cz': 'cs-CZ,cs;q=0.9,en;q=0.8',
@@ -17,7 +25,7 @@ const CURRENCY_MAP: Record<string, string> = {
 };
 
 function getDomain(): string | undefined {
-  return Object.keys(LOCALE_MAP).find(d => BASE_URL.includes(d));
+  return Object.keys(LOCALE_MAP).find(d => baseUrl.includes(d));
 }
 
 export function getAcceptLanguage(): string {

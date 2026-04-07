@@ -1,8 +1,10 @@
-import fetch from 'node-fetch';
 import { Product, SearchResult, CartContent, RohlikCredentials, RohlikAPIResponse, AccountData } from './types.js';
-import { getAcceptLanguage } from './locale.js';
+import { getAcceptLanguage, getBaseUrl } from './locale.js';
 
-const BASE_URL = process.env.ROHLIK_BASE_URL || 'https://www.rohlik.cz';
+export interface RohlikAPIOptions {
+  baseUrl?: string;
+  debug?: boolean;
+}
 
 export class RohlikAPIError extends Error {
   constructor(message: string, public status?: number) {
@@ -13,14 +15,24 @@ export class RohlikAPIError extends Error {
 
 export class RohlikAPI {
   private credentials: RohlikCredentials;
+  private options: RohlikAPIOptions;
   private userId?: number;
   private addressId?: number;
   private sessionCookies: string = '';
   private lastRequestTime: number = 0;
   private readonly minRequestInterval: number = 100; // Minimum 100ms between requests
 
-  constructor(credentials: RohlikCredentials) {
+  constructor(credentials: RohlikCredentials, options?: RohlikAPIOptions) {
     this.credentials = credentials;
+    this.options = options || {};
+  }
+
+  private get baseUrl(): string {
+    return this.options.baseUrl || getBaseUrl();
+  }
+
+  private get debug(): boolean {
+    return this.options.debug || false;
   }
 
   private async rateLimit(): Promise<void> {
@@ -37,7 +49,7 @@ export class RohlikAPI {
 
   private async makeRequest<T>(
     url: string,
-    options: Partial<Parameters<typeof fetch>[1]> = {}
+    options: RequestInit = {}
   ): Promise<RohlikAPIResponse<T>> {
     // Apply rate limiting to prevent HTTP 429 errors
     await this.rateLimit();
@@ -47,8 +59,8 @@ export class RohlikAPI {
       'Accept-Language': getAcceptLanguage(),
       'Content-Type': 'application/json',
       'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
-      'Referer': BASE_URL,
-      'Origin': BASE_URL,
+      'Referer': this.baseUrl,
+      'Origin': this.baseUrl,
       'sec-ch-ua': '"Google Chrome";v="119", "Chromium";v="119", "Not?A_Brand";v="24"',
       'sec-ch-ua-mobile': '?0',
       'sec-ch-ua-platform': '"macOS"',
@@ -59,7 +71,7 @@ export class RohlikAPI {
       ...(options.headers as Record<string, string> || {})
     };
 
-    const response = await fetch(`${BASE_URL}${url}`, {
+    const response = await fetch(`${this.baseUrl}${url}`, {
       ...options,
       headers
     });
@@ -84,15 +96,13 @@ export class RohlikAPI {
       name: ''
     };
 
-    const debug = process.env.ROHLIK_DEBUG === 'true';
-
     try {
       const response = await this.makeRequest<any>('/services/frontend-service/login', {
         method: 'POST',
         body: JSON.stringify(loginData)
       });
 
-      if (debug) {
+      if (this.debug) {
         console.error('[ROHLIK_DEBUG] Login response:', JSON.stringify(response, null, 2));
       }
 
@@ -113,7 +123,7 @@ export class RohlikAPI {
           responseAny.error ||
           `Login failed with status ${response.status}`;
 
-        if (debug) {
+        if (this.debug) {
           console.error('[ROHLIK_DEBUG] Login failed:', errorMessage);
         }
 
@@ -122,7 +132,7 @@ export class RohlikAPI {
 
       // Verify we have user data
       if (!response.data?.user?.id) {
-        if (debug) {
+        if (this.debug) {
           console.error('[ROHLIK_DEBUG] No user ID in response. Full response:', JSON.stringify(response, null, 2));
         }
         throw new RohlikAPIError('Login succeeded but no user data received. Please check credentials and try again.');
@@ -131,7 +141,7 @@ export class RohlikAPI {
       this.userId = response.data.user.id;
       this.addressId = response.data?.address?.id;
 
-      if (debug) {
+      if (this.debug) {
         console.error(`[ROHLIK_DEBUG] Login successful. User ID: ${this.userId}, Address ID: ${this.addressId}`);
       }
     } catch (error) {
@@ -140,7 +150,7 @@ export class RohlikAPI {
       }
 
       // Log the full error for debugging
-      if (debug) {
+      if (this.debug) {
         console.error('[ROHLIK_DEBUG] Login error:', error);
       }
 
@@ -178,11 +188,11 @@ export class RohlikAPI {
       });
 
       const response = await this.makeRequest<any>(`/services/frontend-service/search-metadata?${searchParams}`);
-      
+
       let products = response.data?.productList || [];
 
       // Remove sponsored content
-      products = products.filter((p: any) => 
+      products = products.filter((p: any) =>
         !p.badge?.some((badge: any) => badge.slug === 'promoted')
       );
 
@@ -302,7 +312,7 @@ export class RohlikAPI {
 
     try {
       const result: AccountData = {};
-      
+
       // Define endpoints similar to the Python implementation
       const endpoints = {
         delivery: '/services/frontend-service/first-delivery?reasonableDeliveryTime=true',
